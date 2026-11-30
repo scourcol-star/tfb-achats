@@ -488,8 +488,91 @@
     box.setAttribute('data-m', txt); box.removeAttribute('data-u');
     box.innerHTML = '<span>' + txt + '</span>';
   }
+  /* ---- Commandes TFB OPS : le bon de commande n'existe pas dans Inpulse, il est reconstitué
+     à partir de TFB OPS (même contenu que le BDC envoyé), avec les photos des bons de livraison ---- */
+  var OPS = {}, PHOTOS = {};
+  function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function e2(n) { return (+n || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
+  function q(n) { return (+n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 3 }); }
+  function dt(v) { if (!v) return '—'; var d = new Date(String(v).length === 10 ? v + 'T12:00:00' : v); return isNaN(d) ? String(v) : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }); }
+  function chargerOps(oid) {
+    if (!OPS[oid]) OPS[oid] = fetch('/api/proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: '/tfbops/commande', body: { id: oid } }) })
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+      .catch(function (e) { delete OPS[oid]; throw e; });
+    return OPS[oid];
+  }
+  function bdcOps(c, pourImpression) {
+    var port = +((c.montants || {}).frais_port_ht) || 0, tot = 0;
+    var lignes = (c.lignes || []).map(function (l) {
+      var t = (+l.qc || 0) * (+l.pu || 0); tot += t;
+      return '<tr><td>' + esc(l.reference || '') + '</td><td>' + esc(l.designation || '') + '</td><td>' + esc(l.unite || '') + '</td><td class="n">' + q(l.qc) + '</td>' +
+        '<td class="n">' + e2(l.pb != null ? l.pb : l.pu) + '</td><td class="n">' + ((+l.remise || 0) ? q(l.remise) + ' %' : '') + '</td><td class="n">' + e2(t) + '</td></tr>';
+    }).join('');
+    var f = c.fournisseur || {}, si = c.site || {};
+    var photos = (c.fichiers || []).filter(function (x) { return x.format === 'image' || x.type === 'bon_livraison'; });
+    return '<div class="opsbdc">' +
+      '<div class="ob-h"><div><div class="ob-t">BON DE COMMANDE</div><div class="ob-n">' + esc(c.numero) + '</div></div>' +
+      '<div class="ob-src">The French Bastards<br><span>TFB OPS</span></div></div>' +
+      '<div class="ob-g"><div><b>Fournisseur</b>' + esc(f.nom || '—') + (f.code ? '<br><span>' + esc(f.code) + '</span>' : '') + '</div>' +
+      '<div><b>Livraison</b>' + esc(si.nom || si.code || '—') + (c.profil ? '<br><span>' + esc(c.profil) + '</span>' : '') + '<br><span>Prévue le ' + dt(c.date_livraison_prevue) + '</span></div>' +
+      '<div><b>Commandée le</b>' + dt(c.date_commande) + (c.passee_par ? '<br><span>par ' + esc(c.passee_par) + '</span>' : '') + '</div></div>' +
+      '<table class="ob-t2"><thead><tr><th>Réf.</th><th>Désignation</th><th>Unité</th><th class="n">Qté</th><th class="n">PU HT</th><th class="n">Remise</th><th class="n">Total HT</th></tr></thead><tbody>' + lignes + '</tbody></table>' +
+      '<div class="ob-tot">' + (port ? '<div><span>Frais de port HT</span><b>' + e2(port) + '</b></div>' : '') + '<div class="g"><span>Total HT</span><b>' + e2(tot + port) + '</b></div></div>' +
+      (pourImpression ? '' : '<div class="ob-rec"><b>Réception</b> ' + (c.date_reception ? 'le ' + dt(c.date_reception) : 'pas encore saisie') +
+        (photos.length ? '<div class="ob-ph">' + photos.map(function (x) { return '<a class="ob-p" data-f="' + x.id + '" href="#" title="Bon de livraison du ' + dt(x.date) + '"><span>Photo du BL…</span></a>'; }).join('') + '</div>' : (c.date_reception ? '<div class="ob-v">Aucune photo de bon de livraison dans TFB OPS.</div>' : '')) + '</div>') +
+      '</div>';
+  }
+  function photo(a) {
+    var id = a.getAttribute('data-f'); if (!id) return;
+    if (!PHOTOS[id]) PHOTOS[id] = fetch('/api/proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: '/tfbops/fichier', body: { id: +id } }) })
+      .then(function (r) { if (!r.ok) throw 0; return r.json(); }).catch(function (e) { delete PHOTOS[id]; throw e; });
+    PHOTOS[id].then(function (f) {
+      a.href = f.url; a.target = '_blank'; a.rel = 'noopener';
+      a.innerHTML = f.format === 'image' ? '<img alt="Bon de livraison" src="' + esc(f.url) + '">' : '<span>Ouvrir le fichier</span>';
+    }).catch(function () { a.innerHTML = '<span>Photo indisponible</span>'; });
+  }
+  function afficherOps(box, oid) {
+    if (box.getAttribute('data-ops') === oid) return;
+    box.setAttribute('data-ops', oid); box.removeAttribute('data-u'); box.removeAttribute('data-m');
+    box.classList.add('ops');
+    box.innerHTML = '<span>Chargement du bon de commande TFB OPS…</span>';
+    chargerOps(oid).then(function (c) {
+      if (box.getAttribute('data-ops') !== oid) return;
+      box.innerHTML = bdcOps(c, false);
+      Array.prototype.forEach.call(box.querySelectorAll('a.ob-p'), photo);
+    }).catch(function () {
+      if (box.getAttribute('data-ops') === oid) box.innerHTML = '<span>Bon de commande TFB OPS indisponible pour le moment.</span>';
+    });
+  }
+  function imprimerOps(oid) {
+    chargerOps(oid).then(function (c) {
+      var w = window.open('', '_blank'); if (!w) return;
+      w.document.write('<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>' + esc(c.numero) + '</title><style>' + CSS_BDC + 'body{margin:24px}.opsbdc{border:0;padding:0}</style></head><body>' + bdcOps(c, true) + '</body></html>');
+      w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
+    });
+  }
+  var CSS_BDC =
+    '.opsbdc{font-family:Inter,system-ui,sans-serif;color:#1a1a18;font-size:12px;padding:22px 24px;background:#fff}' +
+    '.ob-h{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #2A3F50;padding-bottom:10px;margin-bottom:14px}' +
+    '.ob-t{font-size:16px;font-weight:700;letter-spacing:.5px;color:#2A3F50}.ob-n{font-size:13px;font-weight:600;margin-top:2px}' +
+    '.ob-src{text-align:right;font-weight:600;font-size:12px}.ob-src span{font-weight:500;color:#8A8680;font-size:11px}' +
+    '.ob-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}.ob-g b{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:#8A8680;margin-bottom:3px}.ob-g span{color:#6B675F}' +
+    '.ob-t2{width:100%;border-collapse:collapse}.ob-t2 th{font-size:10px;text-transform:uppercase;letter-spacing:.3px;color:#6B675F;text-align:left;border-bottom:1px solid #D4CFC5;padding:6px 6px}' +
+    '.ob-t2 td{padding:6px;border-bottom:1px solid #EEEAE2;vertical-align:top}.ob-t2 .n{text-align:right;white-space:nowrap}' +
+    '.ob-tot{margin:10px 0 0 auto;width:240px}.ob-tot div{display:flex;justify-content:space-between;padding:3px 6px}.ob-tot .g{border-top:2px solid #2A3F50;font-size:13px;margin-top:4px;padding-top:6px}' +
+    '.ob-rec{margin-top:18px;padding-top:12px;border-top:1px dashed #D4CFC5}.ob-v{color:#8A8680;margin-top:6px}' +
+    '.ob-ph{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.ob-p{display:flex;align-items:center;justify-content:center;width:120px;height:120px;border:1px solid #E4E0D8;border-radius:6px;overflow:hidden;color:#8A8680;text-decoration:none;font-size:11px;background:#F7F5F0}.ob-p img{width:100%;height:100%;object-fit:cover}';
+  css.textContent += CSS_BDC + '.cdxp-pdf.ops{display:block;overflow:auto;align-items:stretch}.cdxp-pdf.ops>span{display:flex;height:100%;align-items:center;justify-content:center}';
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a.cdx-ops-print'); if (!a) return;
+    e.preventDefault(); e.stopPropagation(); imprimerOps(a.getAttribute('data-oid'));
+  }, true);
+
   function afficher(c) {
     var box = c.querySelector('.cdxp-pdf'); if (!box) return;
+    var tr = c.closest('tr.cmd-detail'), oid = tr ? tr.getAttribute('data-oid') || '' : '';
+    if (/^ops-/.test(oid)) { afficherOps(box, oid); return; }
+    if (box.getAttribute('data-ops')) { box.removeAttribute('data-ops'); box.classList.remove('ops'); }
     var u = urlPdf(c);
     if (!u) { message(box, 'Recherche du bon de commande Inpulse…'); return; }
     if (box.getAttribute('data-u') === u) return;
