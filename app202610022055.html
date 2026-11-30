@@ -6898,6 +6898,7 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
   var CDX_PDF={};
   function cdxChargePdf(ord, det){
     if(!ord || !ord.id || CDX_PDF[ord.id] !== undefined) return;
+    if(ord.sourceOutil){ CDX_PDF[ord.id]=null; return; } /* commande TFB OPS : pas de bon de commande dans Inpulse */
     CDX_PDF[ord.id] = null;
     var d = String(ord.orderDate||'').slice(0,10); if(!d || !ord.storeId) return;
     callProxy('/public/v2/orders?skip=0&limit=100', { storeIds:[ord.storeId], startDate:d, endDate:d }, 'POST')
@@ -6911,6 +6912,7 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
       .catch(function(){});
   }
   function cdxBoutons(ord){
+    if(ord.sourceOutil) return '<a class="cdx-btn cdx-ops-print" href="#" data-oid="'+cdxEsc(ord.id)+'">Imprimer le bon de commande</a>';
     if(!ord.pdf) return '<span class="cdx-btn off">Bon de commande…</span>';
     var nom=(ord.reference||'bon-de-commande')+'.pdf';
     var h='<a class="cdx-btn ghost cdx-view" href="'+ord.pdf+'" target="_blank" rel="noopener" data-titre="'+cdxEsc(ord.reference||'Bon de commande')+'">Voir le bon de commande</a>'
