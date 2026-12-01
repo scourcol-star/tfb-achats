@@ -351,7 +351,7 @@
     }
 
     /* Commandé et reçu */
-    [['cmd', 'Total commandé HT', 'Inpulse · date de commande'], ['rec', 'Total reçu / supposé reçu HT', 'Inpulse · date de réception']].forEach(function (x) {
+    [['cmd', 'Total commandé HT', 'Inpulse + TFB OPS · date de commande'], ['rec', 'Total reçu / supposé reçu HT', 'Inpulse + TFB OPS · date de réception']].forEach(function (x) {
       var rows = a[x[0]], tl = somme(rows, 0), tr = somme(rows, 1);
       html += '<div class="tk"><div class="tk-t">' + logo('inpulse.ai') + x[1] +
         (x[0] === 'rec' && a.rcpPct != null ? '<span class="tk-rb" title="Livraisons pointées en réception dans Inpulse sous 48 h (au plus tard J+2 après la date de livraison)">' + a.rcpPct + ' %</span>' : '') + '</div>' +
