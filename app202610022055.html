@@ -4814,8 +4814,8 @@ async function cacheSet(key,obj){
     return r.ok;
   }catch(e){ console.warn("cacheSet",e); return false; }
 }
-function snapKey(){ var p=document.getElementById("f-period"); return "commandes-v3fac-"+((p&&p.value)||"30"); }
-function saveSnapshot(){ try{ var p=document.getElementById("f-period"); var period=(p&&p.value)||"30"; if(period==="custom")return; cacheSet(snapKey(), { orders:S.orders, allProducts:S.allProducts, spMap:window.__SPMAP__||{}, period:period, lastSync:new Date().toISOString().slice(0,10) }); tfbMarkLoad(); }catch(e){} }
+function snapKey(){ var p=document.getElementById("f-period"); return "commandes-v4ops-"+((p&&p.value)||"30"); } /* v4 (01/12) : les caches d'avant l'ajout de TFB OPS ne sont plus relus */
+function saveSnapshot(){ if(window.__OPS_KO){ try{ var cs=document.getElementById("cs"); if(cs&&cs.textContent.indexOf("TFB OPS")<0) cs.textContent+=" · ⚠ commandes TFB OPS non chargées (Inpulse seul) : cliquez Actualiser"; }catch(e){} return; } try{ var p=document.getElementById("f-period"); var period=(p&&p.value)||"30"; if(period==="custom")return; cacheSet(snapKey(), { orders:S.orders, allProducts:S.allProducts, spMap:window.__SPMAP__||{}, period:period, lastSync:new Date().toISOString().slice(0,10) }); tfbMarkLoad(); }catch(e){} }
 const STORES={
   "064bd480-8fb9-11f0-83bf-f96a1806d919":{code:"SD",name:"Saint-Denis",group:"PARIS"},
   "19d16380-8fb9-11f0-9f81-21aea717c1be":{code:"SF",name:"Saint-Ferdinand",group:"PARIS"},
@@ -5168,6 +5168,7 @@ async function drainOrders(storeIds,startDate,endDate){
   while(skip<total){
     const ep=`/public/v2/orders?skip=${skip}&limit=100`;
     const d=await callProxy(ep,{storeIds,startDate,endDate});
+    if(skip===0) window.__OPS_KO=!(d&&d.tfbops&&d.tfbops.ok); /* TFB OPS non joint par le proxy */
     const items=d.data||[];
     total=d.total||0;
     if(!items.length)break;
