@@ -347,10 +347,13 @@ exports.handler = async (event) => {
     let d = r.data;
     if (r.status === 200 && stP) {
       const st = await stP;
-      if (st) {
-        try { d = topUp(d, isOrderList ? opsOrders(st, body) : opsProducts(st), endpoint); }
+      let ok = false;
+      if (st && st.cmd) {
+        try { d = topUp(d, isOrderList ? opsOrders(st, body) : opsProducts(st), endpoint); ok = true; }
         catch (e) { console.warn("ajout TFB OPS", e && e.message); }
-      }
+      } else console.warn("TFB OPS indisponible : reponse Inpulse seule");
+      /* l app sait ainsi si TFB OPS a bien ete joint (sinon elle previent et ne garde pas ces donnees en cache) */
+      if (d && typeof d === "object" && !Array.isArray(d)) d.tfbops = { ok: ok, at: (st && st.at) || null };
     }
     return out(r.status, d);
   } catch (err) {
