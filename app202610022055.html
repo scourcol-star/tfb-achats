@@ -7139,6 +7139,16 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
     return '<table class="md-tbl"><thead>'+head+'</thead><tbody>'+bd+'</tbody><tfoot>'+foot+'</tfoot></table>';
   }
   /* Recap par fournisseur x produit x conditionnement (affiche avant les commandes) */
+  /* Cumul des references identiques : meme fournisseur + meme reference fournisseur (a defaut
+     meme produit), quel que soit l identifiant Inpulse / TFB OPS ; et, dans une reference,
+     meme taille de colis (Carton de 100 = Carton de 100PCS). */
+  function cleRef(p,sup){
+    var sk=String(p.sku||((window.__SPMAP__||{})[p.supplierProductId]||{}).sku||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    return sup+'~'+(sk?('sku:'+sk):(p.supplierProductId||p.name||''));
+  }
+  function cleLigne(p,sup,pv,cond){
+    return cleRef(p,sup)+'~'+(pv>1?('c'+pv):('u'+String(cond||'').toLowerCase().replace(/[^a-z0-9]/g,'')));
+  }
   function buildSupRows(matiere){
     var oi={}; (S.orders||[]).forEach(function(o){oi[o.id]=o;});
     var by={};
@@ -7149,8 +7159,8 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
       var sup=p.supplier||o.supplier||'—';
       var pv=parseFloat(p.pkgVal)||0;
       var cond=(p.cond||'').trim();
-      var key=sup+'~'+(p.supplierProductId||p.name||'')+'~'+cond+'~'+(pv||'');
-      if(!by[key])by[key]={sup:sup,spid:p.supplierProductId||'',label:p.name||'—',sku:'',cond:cond,pv:pv,unit:p.unit||'',packs:0,base:0,baseRecu:0,tot:0,totRecu:0,nl:0,lastDate:'',lastPU:0,minPU:null,maxPU:null,hd:{}};
+      var key=cleLigne(p,sup,pv,cond);
+      if(!by[key])by[key]={gk:cleRef(p,sup),sup:sup,spid:p.supplierProductId||'',label:p.name||'—',sku:'',cond:cond,pv:pv,unit:p.unit||'',packs:0,base:0,baseRecu:0,tot:0,totRecu:0,nl:0,lastDate:'',lastPU:0,minPU:null,maxPU:null,hd:{}};
       var x=by[key];
       var q=parseFloat(p.qty)||0, pu=parseFloat(p.pu)||0;
       x.packs+=q; x.base+=q*(pv||1); x.tot+=parseFloat(p.total)||0; x.nl++;
@@ -7169,7 +7179,7 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
       var o=oi[p.orderId]; if(!o) return;
       var sup=p.supplier||o.supplier||'—';
       var pv=parseFloat(p.pkgVal)||0;
-      var key=sup+'~'+(p.supplierProductId||p.name||'')+'~'+((p.cond||'').trim())+'~'+(pv||'');
+      var key=cleLigne(p,sup,pv,(p.cond||'').trim());
       if(by[key]){
         by[key].totRecu+=parseFloat(p.total)||0;
         /* meme conversion que la quantite commandee : on ramene le colis a l unite de base */
@@ -7199,20 +7209,30 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
     function nb(v){ return fqtyP(Math.round(v*100)/100); }
     var gi={}, groups=[];
     rows.forEach(function(r){
-      var k=r.sup+'~'+(r.spid||r.label||'');
+      var k=r.gk||(r.sup+'~'+(r.spid||r.label||''));
       if(!(k in gi)){ gi[k]=groups.length; groups.push({sup:r.sup,sku:'',label:r.label,rows:[]}); }
       var g=groups[gi[k]]; g.rows.push(r); if(!g.sku && r.sku) g.sku=r.sku;
     });
     var bloc=groups.map(function(g){
       var colisSize=0; g.rows.forEach(function(r){ if(r.pv>1 && r.pv>colisSize) colisSize=r.pv; });
       g.rows.sort(function(a,b){ return (b.pv>1?1:0)-(a.pv>1?1:0); });
+      /* Pas de ligne a l unite : on la deduit du colis (prix / taille du colis), pour toujours afficher les 2 tarifs. */
+      if(colisSize>0 && !g.rows.some(function(r){return !(r.pv>1);})){
+        var rc=g.rows[0];
+        g.rows.push({syn:true,pv:1,unit:rc.unit,cond:'',sup:rc.sup,
+          puCond:rc.puCond/rc.pv, prevPU:rc.prevPU>0?rc.prevPU/rc.pv:0, prevDate:rc.prevDate, pct:rc.pct, sinceDate:rc.sinceDate,
+          packs:g.rows.reduce(function(a,r){return a+r.base;},0), base:g.rows.reduce(function(a,r){return a+r.base;},0),
+          baseRecu:g.rows.reduce(function(a,r){return a+(r.baseRecu||0);},0), tot:0, totRecu:0});
+      }
       var cB=0,cR=0,uB=0,uR=0,hB=0,hR=0, parts=[];
       g.rows.forEach(function(r){
         var ul=uLabel(r.unit||''), court=(ul&&ul.length<=3)?ul:'';
         var colis=(r.pv>1), qb=colis?r.packs:r.base, qr=colis?(r.baseRecu||0)/r.pv:(r.baseRecu||0);
         var eqB=colis?r.packs:(colisSize?r.base/colisSize:null), eqR=colis?qr:(colisSize?(r.baseRecu||0)/colisSize:null);
-        if(eqB!==null){cB+=eqB;cR+=eqR;}
-        uB+=r.base; uR+=(r.baseRecu||0); hB+=(r.tot||0); hR+=(r.totRecu||0);
+        if(!r.syn){
+          if(eqB!==null){cB+=eqB;cR+=eqR;}
+          uB+=r.base; uR+=(r.baseRecu||0); hB+=(r.tot||0); hR+=(r.totRecu||0);
+        }
         var cl=(r.pct===null)?'eq':(r.pct>0.05?'up':(r.pct<-0.05?'dn':'eq'));
         var fleche=(r.pct===null)?'':(cl==='up'?'↗':(cl==='dn'?'↘':'→'));
         var chip=(r.pct===null)?'':'<span class="rc-chip '+cl+'">'+fleche+' '+(r.pct>0?'+':'')+r.pct.toFixed(1).replace('.',',')+' %</span>';
@@ -7226,8 +7246,8 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
           +'<div class="rcg-pu">'+prix+chip+avant+'</div>'
           +'<div class="rcg-n" data-lab="Qté BDC">'+sB+'</div>'
           +'<div class="rcg-n" data-lab="Qté reçue">'+sR+'</div>'
-          +'<div class="rcg-n" data-lab="HT BDC">'+fmtEur(r.tot||0)+'</div>'
-          +'<div class="rcg-n" data-lab="HT reçu">'+fmtEur(r.totRecu||0)+'</div>'
+          +'<div class="rcg-n'+(r.syn?' rcg-der':'')+'" data-lab="HT BDC">'+(r.syn?'—':fmtEur(r.tot||0))+'</div>'
+          +'<div class="rcg-n'+(r.syn?' rcg-der':'')+'" data-lab="HT reçu">'+(r.syn?'—':fmtEur(r.totRecu||0))+'</div>'
           +'</div>');
       });
       var first=g.rows[0], ulF=uLabel(first.unit||'');
@@ -7238,7 +7258,7 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
       var pct=ord>0?Math.max(0,Math.min(100,rec/ord*100)):0, fini=ord>0&&rec>=ord-0.001;
       var prog=(ord>0)?('<span class="rcg-prog'+(fini?' ok':'')+'">'+nb(rec)+' / '+nb(ord)+(useColis?' colis':' '+(((uLabel(first.unit||'')||'').length<=3&&uLabel(first.unit||''))||'u'))+' reçus</span><span class="rcg-bar"><i style="width:'+pct.toFixed(0)+'%"></i></span>'):'';
       var total='';
-      if(g.rows.length>1){
+      if(g.rows.filter(function(r){return !r.syn;}).length>1){
         var qu=((ulF&&ulF.length<=3)?ulF:'u');
         total='<div class="rcg-r rcg-tot"><div class="rcg-c1"><b>TOTAL</b><span class="rcg-k">'+(colisSize?'ramené en colis':'')+'</span></div><div class="rcg-pu"></div>'
           +'<div class="rcg-n" data-lab="Qté BDC">'+(colisSize?nb(cB)+' colis<span class="rcg-k"> · '+nb(uB)+' '+qu+'</span>':nb(uB)+' '+qu)+'</div>'
@@ -7260,7 +7280,29 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
         +'<div class="rcg-n" data-lab="Qté BDC">'+nb(qB)+'</div><div class="rcg-n" data-lab="Qté reçue">'+nb(qR)+'</div>'
         +'<div class="rcg-n" data-lab="HT BDC">'+fmtEur(tB)+'</div><div class="rcg-n" data-lab="HT reçu">'+fmtEur(tR)+'</div></div></section>';
     }
-    return '<div class="md-rc"><div class="rc-titre">Tarifs par fournisseur</div>'+bloc+gl+'</div>';
+    /* Commandes / receptions sur la periode choisie, a droite des fiches */
+    var oi2={}; (S.orders||[]).forEach(function(o){oi2[o.id]=o;});
+    var nCmd={}, nRec={}, dCmd='', dRec='';
+    (S.allProducts||[]).forEach(function(p){
+      if(p.name!==m) return; var o=oi2[p.orderId]; if(!o) return;
+      if(p.type==='ordered'){ nCmd[p.orderId]=1; if((o.orderDate||'')>dCmd) dCmd=o.orderDate; }
+      if(p.type==='received'&&(parseFloat(p.qty)||0)>0){ nRec[p.orderId]=1; var dr=o.receptionDate||o.deliveryDate||o.orderDate||''; if(dr>dRec) dRec=dr; }
+    });
+    var sel=document.getElementById('f-period'), per=(sel&&sel.options&&sel.selectedIndex>=0)?sel.options[sel.selectedIndex].text:'période choisie';
+    var colisT=rows.some(function(r){return r.pv>1;}), pvM=0; rows.forEach(function(r){ if(r.pv>pvM) pvM=r.pv; });
+    var q1=rows.reduce(function(a,r){return a+(r.base||0);},0), q2=rows.reduce(function(a,r){return a+(r.baseRecu||0);},0);
+    var t1=rows.reduce(function(a,r){return a+(r.tot||0);},0), t2=rows.reduce(function(a,r){return a+(r.totRecu||0);},0);
+    var uTxt=(function(){var u=uLabel((rows[0]||{}).unit||''); return (u&&u.length<=3)?u:'u';})();
+    function ligne(lab,a,b){ return '<div class="rcx-l1"><span>'+lab+'</span><b>'+a+'</b><b>'+b+'</b></div>'; }
+    var panneau='<aside class="rcx-r"><div class="rcx-t">Sur la période<span>'+h(per)+'</span></div>'
+      +'<div class="rcx-l1 rcx-hd"><span></span><b>Commandé</b><b>Reçu</b></div>'
+      +ligne('Commandes',Object.keys(nCmd).length,Object.keys(nRec).length)
+      +ligne('Quantité ('+uTxt+')',nb(q1),nb(q2))
+      +(colisT&&pvM>1?ligne('Colis',nb(q1/pvM),nb(q2/pvM)):'')
+      +ligne('Montant HT',fmtEur(t1),fmtEur(t2))
+      +'<div class="rcx-bar"><i style="width:'+(q1>0?Math.max(0,Math.min(100,q2/q1*100)).toFixed(0):0)+'%"></i></div>'
+      +'<div class="rcx-n">'+(q1>0?Math.round(q2/q1*100):0)+' % reçu'+(dCmd?(' · dernière commande '+fmtDate(dCmd)):'')+(dRec?(' · dernière réception '+fmtDate(dRec)):'')+'</div></aside>';
+    return '<div class="md-rc rcx"><div class="rc-titre">Tarifs par fournisseur</div><div class="rcx-g"><div class="rcx-c">'+bloc+gl+'</div>'+panneau+'</div></div>';
   }
   /* Les tableaux deplies sont imbriques dans une cellule du tableau des matieres :
      leurs colonnes sont independantes. On cale la derniere colonne (les montants)
@@ -10216,6 +10258,23 @@ tr.mat-detail .md-tbl tbody tr:hover td{ background:var(--gbg) }
 .rcg-tot .rcg-n, .rcg-tot .rcg-c1 b{ font-weight:700 }
 .rcg-tot .rcg-c1 b{ font-size:12px; letter-spacing:.06em; text-transform:uppercase }
 .rcg-glob{ border-left-color:var(--tx3) }
+.rcg-der{ color:var(--tx3,#8a857b); font-weight:400 }
+.rcx-g{ display:grid; grid-template-columns:minmax(0,1.7fr) minmax(250px,.8fr); gap:14px; align-items:start }
+.rcx-c{ min-width:0 }
+.rcx-c .rcg-r{ grid-template-columns:120px minmax(0,1.25fr) repeat(4,minmax(0,.9fr)); column-gap:8px; padding:0 10px }
+.rcx-c .rcg-n{ font-size:13px }
+.rcx-c .rcg-pu{ font-size:15px }
+.rcx-r{ background:var(--sur); border:1px solid var(--bor); border-top:3px solid var(--gold); border-radius:10px; padding:12px 14px; position:sticky; top:8px }
+.rcx-t{ font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--tx); display:flex; justify-content:space-between; gap:8px; margin-bottom:8px }
+.rcx-t span{ font-weight:500; text-transform:none; letter-spacing:0; color:var(--tx2,#57534b) }
+.rcx-l1{ display:grid; grid-template-columns:1fr 84px 84px; gap:6px; padding:5px 0; border-bottom:1px solid var(--bor); font-size:12.5px; align-items:baseline }
+.rcx-l1 b{ text-align:right; font-variant-numeric:tabular-nums; font-weight:600 }
+.rcx-hd{ font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--tx2,#57534b) }
+.rcx-hd b{ font-weight:700 }
+.rcx-bar{ height:5px; background:var(--sur2); border-radius:3px; overflow:hidden; margin:10px 0 6px }
+.rcx-bar i{ display:block; height:100%; background:#16a34a }
+.rcx-n{ font-size:11px; color:var(--tx2,#57534b) }
+@media (max-width:1250px){ .rcx-g{ grid-template-columns:1fr } .rcx-r{ position:static } }
 @media (max-width:900px){
   .rcg-th{ display:none }
   .rcg-r{ grid-template-columns:1fr 1fr; row-gap:6px; padding:8px 14px }
