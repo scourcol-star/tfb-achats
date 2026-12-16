@@ -5241,6 +5241,7 @@ async function loadAllProductOrders(incremental){
   else setDot("spin","Chargement lignes produits… 0%",`0/${total}`);
 
   const batchSize=30;
+  window.__LPO_RUN=Date.now();
   let done=0, errors=0;
   /* Reprise : un gros chargement interrompu (onglet ferme, bloque) repart de ses derniers points d enregistrement. */
   const PART_KEY="commandes-partial-v8alias", __proc=new Set(); let __lastCk=Date.now();
@@ -5303,6 +5304,7 @@ async function loadAllProductOrders(incremental){
   }
   if(total>500){ try{ cacheSet(PART_KEY,{t:0,products:[]}); }catch(e){} } /* chargement termine : plus rien a reprendre */
 
+  window.__LPO_RUN=false;
   console.log(`ProductOrders: ${S.allProducts.length} lignes, ${errors} erreurs`);
   // Recalculer les métriques avec le vrai total reçu
   renderMetrics();
@@ -5311,10 +5313,12 @@ async function loadAllProductOrders(incremental){
   S.prodLoaded=false;
   if(S.tab==="charts"){renderCharts();}
   saveSnapshot();
+  try{ if(S.tab==="matieres"||document.getElementById("tbl-mat")) applyFilters(); }catch(e){}
 }
 
 async function loadProductDetails(){
   if(S.loadingProd)return;
+  if(window.__LPO_RUN && Date.now()-window.__LPO_RUN<900000) return; /* les lignes sont deja en cours de lecture : ne pas relancer un 2e chargement en double (cause de lenteurs et d erreurs 429) */
   S.loadingProd=true;
   S.filteredProd=[];
   const validOrders=S.filtered.filter(o=>typeof o.id==="string"&&o.id.includes("-"));
