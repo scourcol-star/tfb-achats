@@ -7652,7 +7652,7 @@ tbody td{padding:4px 5px !important}
    Le bouton Actualiser force un vrai rechargement.
    ========================================================== */
 (function(){
-  var POOL_KEY = 'commandes-pool-v5';
+  var POOL_KEY = 'commandes-pool-v6ops'; /* v6 (16/12) : les pools d avant le retour de TFB OPS sont ignores */
   var P = window.__POOL = { orders:[], products:[], s:null, e:null, lastSync:null };
   var RCV = { COMPLIANT:1, NON_COMPLIANT:1, RECEPTION:1, INCOMPLETE:1 };
 
@@ -7722,6 +7722,7 @@ tbody td{padding:4px 5px !important}
   function poolSave(){
     try{
       if(!P.orders.length || !P.s) return;
+      if(window.__OPS_KO) return;   /* pas de pool enregistre sans les commandes TFB OPS */
       P.lastSync = new Date().toISOString().slice(0,10);
       cacheSet(POOL_KEY, { orders:P.orders, products:P.products, spMap:window.__SPMAP__||{}, s:P.s, e:P.e, lastSync:P.lastSync });
       try{ tfbMarkLoad(); }catch(_e){}
