@@ -4814,7 +4814,7 @@ async function cacheSet(key,obj){
     return r.ok;
   }catch(e){ console.warn("cacheSet",e); return false; }
 }
-function snapKey(){ var p=document.getElementById("f-period"); return "commandes-v5colis-"+((p&&p.value)||"30"); } /* v4 (01/12) : les caches d'avant l'ajout de TFB OPS ne sont plus relus */
+function snapKey(){ var p=document.getElementById("f-period"); return "commandes-v6alias-"+((p&&p.value)||"30"); } /* v4 (01/12) : les caches d'avant l'ajout de TFB OPS ne sont plus relus */
 function saveSnapshot(){ if(window.__OPS_KO){ try{ var cs=document.getElementById("cs"); if(cs&&cs.textContent.indexOf("TFB OPS")<0) cs.textContent+=" · ⚠ commandes TFB OPS non chargées (Inpulse seul) : cliquez Actualiser"; }catch(e){} return; } try{ var p=document.getElementById("f-period"); var period=(p&&p.value)||"30"; if(period==="custom")return; cacheSet(snapKey(), { orders:S.orders, allProducts:S.allProducts, spMap:window.__SPMAP__||{}, period:period, lastSync:new Date().toISOString().slice(0,10) }); tfbMarkLoad(); }catch(e){} }
 const STORES={
   "064bd480-8fb9-11f0-83bf-f96a1806d919":{code:"SD",name:"Saint-Denis",group:"PARIS"},
@@ -5223,7 +5223,13 @@ async function ensureSPMap(){  if(window.__SPMAP_OK__)return;  if(window.__SPMAP
           if(__byName){ __pk=__byName; __subst=true; }
           else if(/colis|carton|pack|bac|seau|bidon|caisse|sac|lot|bo[iî]te|f[uû]t|palette/i.test(String(Ln.orderedPackaging||Ln.invoicedPackaging||""))){
             var __big=null; __pks.forEach(function(z){ if((parseFloat(z.quantity)||0)>1 && (!__big||(parseFloat(z.quantity)||0)>(parseFloat(__big.quantity)||0))) __big=z; });
-            if(__big){ __pk=__big; __subst=true; } } }        const sh={name:spx.name,sku:spx.sku,category:spx.category,packagingName:(__subst&&__pk.name)?__pk.name:(Ln.orderedPackaging||Ln.invoicedPackaging||(__pk.name||"")),packagingValue:__pk.quantity||0,packagingUnit:__pk.unit||((__pks[0]||{}).unit)||"",isUsedForCost:false};        if(Ln.orderedQuantity)out.push({orderId:id,type:"ordered",supplierProductId:Ln.supplierProductId,price:Ln.orderedPrice,quantity:Ln.orderedQuantity,lnkSupplierproductProductorderrel:sh});        if(Ln.receivedQuantity){/* La quantite recue est exprimee dans le conditionnement COMMANDE, alors que le prix facture peut etre au kilo (conditionnement facture different). On ramene donc le prix facture a l unite commandee avant de multiplier, sinon le montant recu est divise par le poids du colis. */var __oQ=parseFloat(Ln.orderedQuantity)||0, __iQ=parseFloat(Ln.invoicedQuantity)||0;var __oP=parseFloat(Ln.orderedPrice)||0, __iP=parseFloat(Ln.invoicedPrice)||0;var __same=(Ln.invoicedPackagingId&&Ln.orderedPackagingId)?(Ln.invoicedPackagingId===Ln.orderedPackagingId):((Ln.invoicedPackaging||"")===(Ln.orderedPackaging||""));var __rQ=parseFloat(Ln.receivedQuantity)||0;/* Le prix facture peut etre dans une autre unite que la quantite recue. On ramene le prix a l unite commandee, SAUF quand la reception a visiblement ete saisie dans l unite facturee (kg au lieu de colis) : dans ce cas le prix facture s applique tel quel. */var __rp;if(__iP&&!__same&&__oQ>0&&__iQ>0){ var __conv=__iP*(__iQ/__oQ); __rp=(Math.abs(__rQ-__iQ)<Math.abs(__rQ-__oQ))?__iP:__conv;}else{ __rp=__iP||__oP; }out.push({orderId:id,type:"received",supplierProductId:Ln.supplierProductId,price:__rp,quantity:Ln.receivedQuantity,invAmount:(__iQ*__iP)||0,lnkSupplierproductProductorderrel:sh});}        if(Ln.invoicedQuantity)out.push({orderId:id,type:"invoiced",supplierProductId:Ln.supplierProductId,price:Ln.invoicedPrice,quantity:Ln.invoicedQuantity,lnkSupplierproductProductorderrel:sh});      });    }catch(__e){ if(!(__e&&__e.status===404)) (window.__poFail=window.__poFail||[]).push(id); }  }));  return out;}async function loadAllProductOrders(incremental){
+            if(__big){ __pk=__big; __subst=true; } } }        const sh={name:spx.name,sku:spx.sku,category:spx.category,packagingName:(__subst&&__pk.name)?__pk.name:(Ln.orderedPackaging||Ln.invoicedPackaging||(__pk.name||"")),packagingValue:__pk.quantity||0,packagingUnit:__pk.unit||((__pks[0]||{}).unit)||"",isUsedForCost:false};        if(Ln.orderedQuantity)out.push({orderId:id,type:"ordered",supplierProductId:Ln.supplierProductId,price:Ln.orderedPrice,quantity:Ln.orderedQuantity,lnkSupplierproductProductorderrel:sh});        if(Ln.receivedQuantity){/* La quantite recue est exprimee dans le conditionnement COMMANDE, alors que le prix facture peut etre au kilo (conditionnement facture different). On ramene donc le prix facture a l unite commandee avant de multiplier, sinon le montant recu est divise par le poids du colis. */var __oQ=parseFloat(Ln.orderedQuantity)||0, __iQ=parseFloat(Ln.invoicedQuantity)||0;var __oP=parseFloat(Ln.orderedPrice)||0, __iP=parseFloat(Ln.invoicedPrice)||0;var __same=(Ln.invoicedPackagingId&&Ln.orderedPackagingId)?(Ln.invoicedPackagingId===Ln.orderedPackagingId):((Ln.invoicedPackaging||"")===(Ln.orderedPackaging||""));var __rQ=parseFloat(Ln.receivedQuantity)||0;/* Le prix facture peut etre dans une autre unite que la quantite recue. On ramene le prix a l unite commandee, SAUF quand la reception a visiblement ete saisie dans l unite facturee (kg au lieu de colis) : dans ce cas le prix facture s applique tel quel. */var __rp;if(__iP&&!__same&&__oQ>0&&__iQ>0){ var __conv=__iP*(__iQ/__oQ); __rp=(Math.abs(__rQ-__iQ)<Math.abs(__rQ-__oQ))?__iP:__conv;}else{ __rp=__iP||__oP; }out.push({orderId:id,type:"received",supplierProductId:Ln.supplierProductId,price:__rp,quantity:Ln.receivedQuantity,invAmount:(__iQ*__iP)||0,lnkSupplierproductProductorderrel:sh});}        if(Ln.invoicedQuantity)out.push({orderId:id,type:"invoiced",supplierProductId:Ln.supplierProductId,price:Ln.invoicedPrice,quantity:Ln.invoicedQuantity,lnkSupplierproductProductorderrel:sh});      });    }catch(__e){ if(!(__e&&__e.status===404)) (window.__poFail=window.__poFail||[]).push(id); }  }));  return out;}/* Matieres renommees ou recodees chez le fournisseur : on cumule l ancienne reference avec la nouvelle (meme produit).
+   Format : ancien intitule -> nouvel intitule ; ancien code -> nouveau code. A completer au fil de l eau. */
+var MAT_ALIAS={"SAC GRANDS GATEAUX":"SAC LUXE TFB 250x250x300 MM"};
+var SKU_ALIAS={"TFBSLUX252530":"TFBSLUX250250300"};
+function aliasMat(n){ return MAT_ALIAS[n]||n; }
+function aliasSku(k){ return SKU_ALIAS[k]||k; }
+async function loadAllProductOrders(incremental){
   // Charge les ProductOrders pour TOUTES les commandes (pour le Total HT reçu)
   const __have = incremental ? new Set(S.allProducts.map(p=>p.orderId)) : null;
   const allOrders=S.orders.filter(o=>typeof o.id==="string"&&o.id.includes("-") && (!incremental || !__have.has(o.id)));
@@ -5258,7 +5264,7 @@ async function ensureSPMap(){  if(window.__SPMAP_OK__)return;  if(window.__SPMAP
           siteCode:(order.siteCode==="LG"?"Lognes":(order.siteCode==="LL"?"LP":order.siteCode))||"",siteName:order.siteName||"",siteGroup:order.siteGroup||"",
           supplier:order.supplier||"",source:order.source||"",isTransfer:order.isTransfer||false,
           supplierProductId:p.supplierProductId||"",
-          name:(sp.name||p.name||"—").trim(), sku:sp.sku||"",
+          name:aliasMat((sp.name||p.name||"—").trim()), sku:aliasSku(sp.sku||""),
           cat:sp.category||sp.categoryName||sp.familyName||sp.family||"", cond:sp.packagingName||"", pkgVal:parseFloat(sp.packagingValue)||0,
           unit:sp.packagingUnit||sp.unit||"",
           pu:parseFloat(p.price||0),
@@ -7737,7 +7743,7 @@ tbody td{padding:4px 5px !important}
    Le bouton Actualiser force un vrai rechargement.
    ========================================================== */
 (function(){
-  var POOL_KEY = 'commandes-pool-v7colis'; /* v6 (16/12) : les pools d avant le retour de TFB OPS sont ignores */
+  var POOL_KEY = 'commandes-pool-v8alias'; /* v6 (16/12) : les pools d avant le retour de TFB OPS sont ignores */
   var P = window.__POOL = { orders:[], products:[], s:null, e:null, lastSync:null };
   var RCV = { COMPLIANT:1, NON_COMPLIANT:1, RECEPTION:1, INCOMPLETE:1 };
 
