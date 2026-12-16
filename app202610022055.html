@@ -5233,7 +5233,7 @@ function aliasSku(k){ return SKU_ALIAS[k]||k; }
 async function loadAllProductOrders(incremental){
   // Charge les ProductOrders pour TOUTES les commandes (pour le Total HT reçu)
   const __have = incremental ? new Set(S.allProducts.map(p=>p.orderId)) : null;
-  const allOrders=S.orders.filter(o=>typeof o.id==="string"&&o.id.includes("-") && (!incremental || !__have.has(o.id)));
+  let allOrders=S.orders.filter(o=>typeof o.id==="string"&&o.id.includes("-") && (!incremental || !__have.has(o.id)));
   const total=allOrders.length;
   if(!incremental) S.allProducts=[]; S.__ordDeduped=false; // store séparé pour tous les produits
   if(total===0){ /* rien a rattraper : on ne signale rien */ }
@@ -5242,6 +5242,18 @@ async function loadAllProductOrders(incremental){
 
   const batchSize=30;
   let done=0, errors=0;
+  /* Reprise : un gros chargement interrompu (onglet ferme, bloque) repart de ses derniers points d enregistrement. */
+  const PART_KEY="commandes-partial-v8alias", __proc=new Set(); let __lastCk=Date.now();
+  if(total>500){
+    try{
+      const part=await cacheGet(PART_KEY);
+      if(part&&part.t&&Date.now()-part.t<6*3600*1000&&Array.isArray(part.products)){
+        const want=new Set(allOrders.map(o=>o.id)), got=new Set();
+        part.products.forEach(p=>{ if(want.has(p.orderId)){ S.allProducts.push(p); got.add(p.orderId); } });
+        if(got.size){ got.forEach(id=>__proc.add(id)); allOrders=allOrders.filter(o=>!got.has(o.id)); done=got.size; }
+      }
+    }catch(e){}
+  }
   const PAR=2; /* 2 paquets de 30 commandes lus en meme temps */
   for(let i0=0;i0<allOrders.length;i0+=batchSize*PAR){
    const groupe=[]; for(let g=0;g<PAR;g++){ const bt=allOrders.slice(i0+g*batchSize,i0+(g+1)*batchSize); if(bt.length) groupe.push(bt); }
@@ -5281,12 +5293,15 @@ async function loadAllProductOrders(incremental){
         });
       });
     }catch(e){ errors++; console.warn(`Batch produits ${i}:`,e.message); }
+    if(!lu.err) batch.forEach(o=>__proc.add(o.id));
     done+=batch.length;
     if(done%90===0||done===total){ const pct = total>0?Math.min(100,Math.round(100*done/total)):0;
       if(incremental && total<=250) setDot("ok",`${S.orders.length} commandes`,`mise à jour ${done}/${total}…`);
       else setDot("spin",`Chargement lignes produits… ${pct}%`,`${done}/${total}`); }
    }
+   if(total>500 && Date.now()-__lastCk>120000){ __lastCk=Date.now(); try{ cacheSet(PART_KEY,{t:Date.now(),products:S.allProducts.filter(p=>__proc.has(p.orderId))}); }catch(e){} }
   }
+  if(total>500){ try{ cacheSet(PART_KEY,{t:0,products:[]}); }catch(e){} } /* chargement termine : plus rien a reprendre */
 
   console.log(`ProductOrders: ${S.allProducts.length} lignes, ${errors} erreurs`);
   // Recalculer les métriques avec le vrai total reçu
