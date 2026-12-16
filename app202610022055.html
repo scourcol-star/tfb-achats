@@ -5227,12 +5227,17 @@ async function ensureSPMap(){  if(window.__SPMAP_OK__)return;  if(window.__SPMAP
 
   const batchSize=30;
   let done=0, errors=0;
-  for(let i=0;i<allOrders.length;i+=batchSize){
-    const batch=allOrders.slice(i,i+batchSize);
+  const PAR=3; /* 3 paquets de 30 commandes lus en meme temps */
+  for(let i0=0;i0<allOrders.length;i0+=batchSize*PAR){
+   const groupe=[]; for(let g=0;g<PAR;g++){ const bt=allOrders.slice(i0+g*batchSize,i0+(g+1)*batchSize); if(bt.length) groupe.push(bt); }
+   const lus=await Promise.all(groupe.map(bt=>fetchPOByIds(bt.map(o=>o.id)).then(items=>({bt,items}),err=>({bt,err}))));
+   for(const lu of lus){
+    const batch=lu.bt, i=allOrders.indexOf(batch[0]);
     const orderMap={};
     batch.forEach(o=>{ orderMap[o.id]=o; });
     try{
-      const items = await fetchPOByIds(batch.map(o=>o.id));
+      if(lu.err) throw lu.err;
+      const items = lu.items;
 
       items.forEach(p=>{
         const oid=p.orderId||p.order_id||"";
@@ -5265,6 +5270,7 @@ async function ensureSPMap(){  if(window.__SPMAP_OK__)return;  if(window.__SPMAP
     if(done%90===0||done===total){ const pct = total>0?Math.min(100,Math.round(100*done/total)):0;
       if(incremental && total<=250) setDot("ok",`${S.orders.length} commandes`,`mise à jour ${done}/${total}…`);
       else setDot("spin",`Chargement lignes produits… ${pct}%`,`${done}/${total}`); }
+   }
   }
 
   console.log(`ProductOrders: ${S.allProducts.length} lignes, ${errors} erreurs`);
