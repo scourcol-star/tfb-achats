@@ -7289,19 +7289,35 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
       if(p.type==='received'&&(parseFloat(p.qty)||0)>0){ nRec[p.orderId]=1; var dr=o.receptionDate||o.deliveryDate||o.orderDate||''; if(dr>dRec) dRec=dr; }
     });
     var sel=document.getElementById('f-period'), per=(sel&&sel.options&&sel.selectedIndex>=0)?sel.options[sel.selectedIndex].text:'période choisie';
-    var colisT=rows.some(function(r){return r.pv>1;}), pvM=0; rows.forEach(function(r){ if(r.pv>pvM) pvM=r.pv; });
+    var pvM=0; rows.forEach(function(r){ if(r.pv>pvM) pvM=r.pv; });
     var q1=rows.reduce(function(a,r){return a+(r.base||0);},0), q2=rows.reduce(function(a,r){return a+(r.baseRecu||0);},0);
     var t1=rows.reduce(function(a,r){return a+(r.tot||0);},0), t2=rows.reduce(function(a,r){return a+(r.totRecu||0);},0);
     var uTxt=(function(){var u=uLabel((rows[0]||{}).unit||''); return (u&&u.length<=3)?u:'u';})();
-    function ligne(lab,a,b){ return '<div class="rcx-l1"><span>'+lab+'</span><b>'+a+'</b><b>'+b+'</b></div>'; }
-    var panneau='<aside class="rcx-r"><div class="rcx-t">Sur la période<span>'+h(per)+'</span></div>'
-      +'<div class="rcx-l1 rcx-hd"><span></span><b>Commandé</b><b>Reçu</b></div>'
-      +ligne('Commandes',Object.keys(nCmd).length,Object.keys(nRec).length)
-      +ligne('Quantité ('+uTxt+')',nb(q1),nb(q2))
-      +(colisT&&pvM>1?ligne('Colis',nb(q1/pvM),nb(q2/pvM)):'')
-      +ligne('Montant HT',fmtEur(t1),fmtEur(t2))
-      +'<div class="rcx-bar"><i style="width:'+(q1>0?Math.max(0,Math.min(100,q2/q1*100)).toFixed(0):0)+'%"></i></div>'
-      +'<div class="rcx-n">'+(q1>0?Math.round(q2/q1*100):0)+' % reçu'+(dCmd?(' · dernière commande '+fmtDate(dCmd)):'')+(dRec?(' · dernière réception '+fmtDate(dRec)):'')+'</div></aside>';
+    /* Histogramme mensuel : commande et recu cote a cote, Inpulse + TFB OPS cumules */
+    var mois={}, yr=0;
+    (S.allProducts||[]).forEach(function(p){
+      if(p.name!==m) return; var o=oi2[p.orderId]; if(!o||!o.orderDate) return;
+      var y=+o.orderDate.slice(0,4), mm=+o.orderDate.slice(5,7)-1; if(y>yr) yr=y;
+      var k=y*12+mm; var e=mois[k]||(mois[k]={c:0,r:0});
+      if(p.type==='ordered') e.c+=parseFloat(p.total)||0; else if(p.type==='received') e.r+=parseFloat(p.total)||0;
+    });
+    var MN=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'], mx=0, i0;
+    for(i0=0;i0<12;i0++){ var e0=mois[yr*12+i0]; if(e0){ mx=Math.max(mx,e0.c,e0.r); } }
+    var cols='';
+    for(i0=0;i0<12;i0++){
+      var e1=mois[yr*12+i0]||{c:0,r:0}, hc=mx>0?Math.round(e1.c/mx*100):0, hr=mx>0?Math.round(e1.r/mx*100):0;
+      cols+='<div class="rcx-mo" title="'+MN[i0]+' : commandé '+h(fmtEur(e1.c))+' · reçu '+h(fmtEur(e1.r))+'"><div class="rcx-bb">'
+        +(e1.c>0?'<i class="rcx-c1" style="height:'+Math.max(hc,3)+'px"></i>':'<i class="rcx-v"></i>')
+        +(e1.r>0?'<i class="rcx-c2" style="height:'+Math.max(hr,3)+'px"></i>':'')
+        +'</div><span>'+MN[i0]+'</span></div>';
+    }
+    var panneau='<aside class="rcx-r"><div class="rcx-t"><span class="rcx-dot"></span>Commandé / reçu HT<em>'+h(per)+'</em></div>'
+      +'<div class="rcx-big">'+fmtEur(t1)+'</div>'
+      +'<div class="rcx-sub"><b>'+fmtEur(t2)+'</b> reçus · '+(q1>0?Math.round(q2/q1*100):0)+' %</div>'
+      +'<div class="rcx-sub"><b>'+nb(q1)+' '+uTxt+'</b>'+(pvM>1?' · '+nb(q1/pvM)+' colis':'')+' · '+Object.keys(nCmd).length+' commande(s)</div>'
+      +'<div class="rcx-ch">'+cols+'</div>'
+      +'<div class="rcx-lg"><span><i class="rcx-c1"></i>Commandé<b>'+fmtEur(t1)+'</b></span><span><i class="rcx-c2"></i>Reçu<b>'+fmtEur(t2)+'</b></span></div>'
+      +'<div class="rcx-n">'+(dCmd?('Dernière commande '+fmtDate(dCmd)):'')+(dRec?(' · dernière réception '+fmtDate(dRec)):'')+'</div></aside>';
     return '<div class="md-rc rcx"><div class="rc-titre">Tarifs par fournisseur</div><div class="rcx-g"><div class="rcx-c">'+bloc+gl+'</div>'+panneau+'</div></div>';
   }
   /* Les tableaux deplies sont imbriques dans une cellule du tableau des matieres :
@@ -10240,7 +10256,7 @@ tr.mat-detail .md-tbl tbody tr:hover td{ background:var(--gbg) }
 .rcg-prog{ font-size:11.5px; font-weight:600; color:#92400e; white-space:nowrap }
 .rcg-prog.ok{ color:#15803d }
 .rcg-bar{ width:90px; height:4px; background:var(--sur2); border-radius:2px; overflow:hidden; flex:0 0 auto }
-.rcg-bar i{ display:block; height:100%; background:#16a34a }
+.rcg-bar i{ display:block; height:100%; background:#6b7f93 }
 .rcg-r{ display:grid; grid-template-columns:190px minmax(0,1.3fr) repeat(4,minmax(0,1fr)); column-gap:12px;
   align-items:center; padding:0 14px; min-height:44px; border-bottom:1px solid var(--bor) }
 .rcg-r:last-child{ border-bottom:none }
@@ -10264,16 +10280,25 @@ tr.mat-detail .md-tbl tbody tr:hover td{ background:var(--gbg) }
 .rcx-c .rcg-r{ grid-template-columns:120px minmax(0,1.25fr) repeat(4,minmax(0,.9fr)); column-gap:8px; padding:0 10px }
 .rcx-c .rcg-n{ font-size:13px }
 .rcx-c .rcg-pu{ font-size:15px }
-.rcx-r{ background:var(--sur); border:1px solid var(--bor); border-top:3px solid var(--gold); border-radius:10px; padding:12px 14px; position:sticky; top:8px }
-.rcx-t{ font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:var(--tx); display:flex; justify-content:space-between; gap:8px; margin-bottom:8px }
-.rcx-t span{ font-weight:500; text-transform:none; letter-spacing:0; color:var(--tx2,#57534b) }
-.rcx-l1{ display:grid; grid-template-columns:1fr 84px 84px; gap:6px; padding:5px 0; border-bottom:1px solid var(--bor); font-size:12.5px; align-items:baseline }
-.rcx-l1 b{ text-align:right; font-variant-numeric:tabular-nums; font-weight:600 }
-.rcx-hd{ font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--tx2,#57534b) }
-.rcx-hd b{ font-weight:700 }
-.rcx-bar{ height:5px; background:var(--sur2); border-radius:3px; overflow:hidden; margin:10px 0 6px }
-.rcx-bar i{ display:block; height:100%; background:#16a34a }
-.rcx-n{ font-size:11px; color:var(--tx2,#57534b) }
+.rcx-r{ background:#fff; border:1px solid #e7e2d8; border-radius:16px; padding:16px 18px; box-shadow:0 1px 3px rgba(20,19,15,.06); position:sticky; top:8px }
+.rcx-t{ display:flex; align-items:center; gap:8px; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#6b665c }
+.rcx-t em{ margin-left:auto; font-style:normal; font-weight:500; text-transform:none; letter-spacing:0 }
+.rcx-dot{ width:16px; height:16px; border-radius:50%; background:#1f3a34; flex:0 0 auto }
+.rcx-big{ font-size:32px; font-weight:800; letter-spacing:-.02em; color:#14130f; margin-top:8px; line-height:1.1; font-variant-numeric:tabular-nums }
+.rcx-sub{ font-size:12px; color:#3d3a33; margin-top:3px }
+.rcx-ch{ display:flex; gap:3px; align-items:flex-end; margin-top:12px }
+.rcx-mo{ flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:5px }
+.rcx-mo span{ font-size:10px; color:#6b665c }
+.rcx-bb{ height:100px; width:100%; display:flex; align-items:flex-end; justify-content:center; gap:1px }
+.rcx-bb i{ display:block; width:42%; border-radius:3px 3px 0 0 }
+.rcx-bb .rcx-v{ height:2px; width:70%; background:#e7e2d8; border-radius:1px }
+.rcx-c1{ background:#c9a27e }
+.rcx-c2{ background:#6b7f93 }
+.rcx-lg{ display:flex; flex-direction:column; gap:5px; margin-top:12px }
+.rcx-lg span{ display:flex; align-items:center; gap:8px; font-size:12.5px; color:#3d3a33 }
+.rcx-lg i{ width:10px; height:10px; border-radius:3px; display:inline-block }
+.rcx-lg b{ margin-left:auto; color:#14130f; font-variant-numeric:tabular-nums }
+.rcx-n{ font-size:11px; color:#6b665c; margin-top:10px }
 @media (max-width:1250px){ .rcx-g{ grid-template-columns:1fr } .rcx-r{ position:static } }
 @media (max-width:900px){
   .rcg-th{ display:none }
