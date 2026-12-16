@@ -5164,14 +5164,9 @@ async function callProxy(endpoint,body,method){
 }
 
 async function drainOrders(storeIds,startDate,endDate){
-  let skip=0,total=Infinity;
-  while(skip<total){
-    const ep=`/public/v2/orders?skip=${skip}&limit=100`;
-    const d=await callProxy(ep,{storeIds,startDate,endDate});
-    if(skip===0) window.__OPS_KO=!(d&&d.tfbops&&d.tfbops.ok); /* TFB OPS non joint par le proxy */
-    const items=d.data||[];
-    total=d.total||0;
-    if(!items.length)break;
+  /* Lecture en parallele : la premiere page donne le total, les suivantes sont
+     demandees par groupes de 6 puis ajoutees dans l ordre des pages. */
+  const ingest=items=>{
     items.forEach(o=>{
       const ref=o.reference||"";
       if(!ref.startsWith("CMD-LAB")&&!ref.startsWith("CMD-TFB")&&!o.sourceOutil)return;
@@ -5197,8 +5192,26 @@ async function drainOrders(storeIds,startDate,endDate){
         sourceOutil:o.sourceOutil||""
       });
     });
-    skip+=items.length;
-    if(items.length<100)break;
+  };
+  const page=skip=>callProxy(`/public/v2/orders?skip=${skip}&limit=100`,{storeIds,startDate,endDate});
+  const d0=await page(0);
+  window.__OPS_KO=!(d0&&d0.tfbops&&d0.tfbops.ok); /* TFB OPS non joint par le proxy */
+  const items0=d0.data||[];
+  const total=d0.total||0;
+  if(!items0.length) return;
+  ingest(items0);
+  if(items0.length<100) return;
+  const skips=[]; for(let sk=items0.length;sk<total;sk+=100) skips.push(sk);
+  for(let k=0;k<skips.length;k+=6){
+    const res=await Promise.all(skips.slice(k,k+6).map(page));
+    let fin=false;
+    for(const d of res){
+      const it=d.data||[];
+      if(!it.length){ fin=true; break; }
+      ingest(it);
+      if(it.length<100){ fin=true; break; }
+    }
+    if(fin) break;
   }
 }
 
