@@ -7123,7 +7123,7 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
       var pv=parseFloat(p.pkgVal)||0;
       var cond=(p.cond||'').trim();
       var key=sup+'~'+(p.supplierProductId||p.name||'')+'~'+cond+'~'+(pv||'');
-      if(!by[key])by[key]={sup:sup,label:p.name||'—',sku:'',cond:cond,pv:pv,unit:p.unit||'',packs:0,base:0,baseRecu:0,tot:0,totRecu:0,nl:0,lastDate:'',lastPU:0,minPU:null,maxPU:null,hd:{}};
+      if(!by[key])by[key]={sup:sup,spid:p.supplierProductId||'',label:p.name||'—',sku:'',cond:cond,pv:pv,unit:p.unit||'',packs:0,base:0,baseRecu:0,tot:0,totRecu:0,nl:0,lastDate:'',lastPU:0,minPU:null,maxPU:null,hd:{}};
       var x=by[key];
       var q=parseFloat(p.qty)||0, pu=parseFloat(p.pu)||0;
       x.packs+=q; x.base+=q*(pv||1); x.tot+=parseFloat(p.total)||0; x.nl++;
@@ -7164,52 +7164,76 @@ var COLS=[{k:'name',label:'Matière'},{k:'cat',label:'Catégorie'},{k:'cond',lab
   }
   function supRecapHTML(m){
     var rows=buildSupRows(m); if(!rows.length)return '';
-    /* Une fiche par fournisseur plutot qu un tableau de huit colonnes :
-       le tarif a l unite, qui est l information qu on vient chercher, devient
-       le chiffre principal, et les colonnes lointaines disparaissent. */
-    /* Meme structure de colonnes que le tableau des matieres et que le tableau
-       deplie : les quatre premieres colonnes portent le detail tarifaire, puis
-       Total HT (BDC), Total HT recu et une colonne tampon. L alignement est ensuite
-       pose par alignerMontantsMatiere, exactement comme pour les autres tableaux. */
-    var lignes = rows.map(function(r){
-      var ul = uLabel(r.unit||'');
-      var condTxt = r.cond || ((r.pv?fqtyP(r.pv)+' ':'')+ul) || '—';
-      var condDet = (r.pv>0 && ul && r.cond && !/\d/.test(r.cond)) ? (' ('+fqtyP(r.pv)+' '+ul+')') : '';
-      var cl = (r.pct===null)?'eq':(r.pct>0.05?'up':(r.pct<-0.05?'dn':'eq'));
-      var fleche = (r.pct===null)?'':(cl==='up'?'↗':(cl==='dn'?'↘':'→'));
-      var puUnite = r.puBase>0 ? fmtEur2(r.puBase)+'<span class="rc-u">/'+(ul||'u')+'</span>' : '—';
-      var chip = (r.pct===null) ? '' :
-        '<span class="rc-chip '+cl+'">'+fleche+' '+(r.pct>0?'+':'')+r.pct.toFixed(1).replace('.',',')+' %</span>';
-      var avant = r.prevPU>0 ? '<span class="rc-avant"'+(r.prevDate?(' title="Tarif appliqué jusqu\'au '+fmtDate(r.prevDate)+'"'):'')+'>avant '+fmtEur2(r.prevPU)+'</span>' : '';
-      var intitule = (r.label && r.label!==m) ? '<span class="rc-lib">'+r.label+'</span>' : '';
-      var skuTxt = r.sku ? '<span class="rc-sku" title="Référence fournisseur">'+r.sku+'</span>' : '';
-      return '<tr>'
-        + '<td><span class="rc-sup">'+r.sup+'</span>'+skuTxt+intitule+'</td>'
-        + '<td>'+condTxt+condDet+(r.puCond>0?('<span class="rc-cd"> &middot; '+fmtEur2(r.puCond)+' le cond.</span>'):'')+'</td>'
-        + '<td class="rc-tpu"><span class="rc-pu">'+puUnite+'</span>'+chip+avant+'</td>'
-        + '<td class="num rc-tq" data-lab="Qté BDC">'+fqtyP(r.base)+'<span class="rc-depuis">depuis le '+(r.sinceDate?fmtDate(r.sinceDate):'—')+'</span></td>'
-        + '<td class="num rc-tq" data-lab="Qté reçue">'+fqtyP(r.baseRecu||0)+'</td>'
-        + '<td class="rc-unit" data-lab="Unité">'+ul+'</td>'
-        + '<td class="num" data-lab="Total HT (BDC)">'+fmtEur(r.tot)+'</td>'
-        + '<td class="num" data-lab="Total HT reçu">'+fmtEur(r.totRecu||0)+'</td>'
-        + '<td></td>'
-        + '</tr>';
+    /* Une fiche par fournisseur et par produit : un seul intitule, puis deux lignes
+       (au colis / a l unite) avec tarif, quantites commandees et recues, montants,
+       et le TOTAL ramene en colis integre a la meme fiche. */
+    function h(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+    function pf(v){ return v>=10 ? fmtEur2(v) : v.toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:3})+' €'; }
+    function nb(v){ return fqtyP(Math.round(v*100)/100); }
+    var gi={}, groups=[];
+    rows.forEach(function(r){
+      var k=r.sup+'~'+(r.spid||r.label||'');
+      if(!(k in gi)){ gi[k]=groups.length; groups.push({sup:r.sup,sku:'',label:r.label,rows:[]}); }
+      var g=groups[gi[k]]; g.rows.push(r); if(!g.sku && r.sku) g.sku=r.sku;
+    });
+    var bloc=groups.map(function(g){
+      var colisSize=0; g.rows.forEach(function(r){ if(r.pv>1 && r.pv>colisSize) colisSize=r.pv; });
+      g.rows.sort(function(a,b){ return (b.pv>1?1:0)-(a.pv>1?1:0); });
+      var cB=0,cR=0,uB=0,uR=0,hB=0,hR=0, parts=[];
+      g.rows.forEach(function(r){
+        var ul=uLabel(r.unit||''), court=(ul&&ul.length<=3)?ul:'';
+        var colis=(r.pv>1), qb=colis?r.packs:r.base, qr=colis?(r.baseRecu||0)/r.pv:(r.baseRecu||0);
+        var eqB=colis?r.packs:(colisSize?r.base/colisSize:null), eqR=colis?qr:(colisSize?(r.baseRecu||0)/colisSize:null);
+        if(eqB!==null){cB+=eqB;cR+=eqR;}
+        uB+=r.base; uR+=(r.baseRecu||0); hB+=(r.tot||0); hR+=(r.totRecu||0);
+        var cl=(r.pct===null)?'eq':(r.pct>0.05?'up':(r.pct<-0.05?'dn':'eq'));
+        var fleche=(r.pct===null)?'':(cl==='up'?'↗':(cl==='dn'?'↘':'→'));
+        var chip=(r.pct===null)?'':'<span class="rc-chip '+cl+'">'+fleche+' '+(r.pct>0?'+':'')+r.pct.toFixed(1).replace('.',',')+' %</span>';
+        var avant=r.prevPU>0?'<span class="rc-avant"'+(r.prevDate?(' title="Tarif appliqué jusqu\'au '+fmtDate(r.prevDate)+'"'):'')+'>avant '+pf(r.prevPU)+'</span>':'';
+        var prix=colis ? pf(r.puCond)+'<span class="rcg-u"> / colis</span>' : pf(r.puCond)+'<span class="rcg-u"> / '+(court||'unité')+'</span>';
+        var qU=court||'u';
+        var sB=colis?(nb(qb)+' colis'):(nb(qb)+' '+qU+(colisSize?'<span class="rcg-k"> · '+nb(eqB)+' colis</span>':''));
+        var sR=colis?(nb(qr)+' colis'):(nb(qr)+' '+qU+(colisSize?'<span class="rcg-k"> · '+nb(eqR)+' colis</span>':''));
+        parts.push('<div class="rcg-r">'
+          +'<div class="rcg-c1"><b>'+(colis?'Au colis':'À l\'unité')+'</b><span class="rcg-k">depuis le '+(r.sinceDate?fmtDate(r.sinceDate):'—')+'</span></div>'
+          +'<div class="rcg-pu">'+prix+chip+avant+'</div>'
+          +'<div class="rcg-n" data-lab="Qté BDC">'+sB+'</div>'
+          +'<div class="rcg-n" data-lab="Qté reçue">'+sR+'</div>'
+          +'<div class="rcg-n" data-lab="HT BDC">'+fmtEur(r.tot||0)+'</div>'
+          +'<div class="rcg-n" data-lab="HT reçu">'+fmtEur(r.totRecu||0)+'</div>'
+          +'</div>');
+      });
+      var first=g.rows[0], ulF=uLabel(first.unit||'');
+      var cond=first.cond||((first.pv?fqtyP(first.pv)+' ':'')+ulF)||'';
+      var condDet=(first.pv>0&&ulF&&first.cond&&!/\d/.test(first.cond))?(' ('+fqtyP(first.pv)+' '+ulF+')'):'';
+      var sub=[cond+condDet].filter(Boolean).join('')+((first.pv>1&&first.puCond>0)?(' · '+pf(first.puCond)+' le colis'):'');
+      var useColis=colisSize>0, ord=useColis?cB:uB, rec=useColis?cR:uR;
+      var pct=ord>0?Math.max(0,Math.min(100,rec/ord*100)):0, fini=ord>0&&rec>=ord-0.001;
+      var prog=(ord>0)?('<span class="rcg-prog'+(fini?' ok':'')+'">'+nb(rec)+' / '+nb(ord)+(useColis?' colis':' '+(((uLabel(first.unit||'')||'').length<=3&&uLabel(first.unit||''))||'u'))+' reçus</span><span class="rcg-bar"><i style="width:'+pct.toFixed(0)+'%"></i></span>'):'';
+      var total='';
+      if(g.rows.length>1){
+        var qu=((ulF&&ulF.length<=3)?ulF:'u');
+        total='<div class="rcg-r rcg-tot"><div class="rcg-c1"><b>TOTAL</b><span class="rcg-k">'+(colisSize?'ramené en colis':'')+'</span></div><div class="rcg-pu"></div>'
+          +'<div class="rcg-n" data-lab="Qté BDC">'+(colisSize?nb(cB)+' colis<span class="rcg-k"> · '+nb(uB)+' '+qu+'</span>':nb(uB)+' '+qu)+'</div>'
+          +'<div class="rcg-n" data-lab="Qté reçue">'+(colisSize?nb(cR)+' colis<span class="rcg-k"> · '+nb(uR)+' '+qu+'</span>':nb(uR)+' '+qu)+'</div>'
+          +'<div class="rcg-n" data-lab="HT BDC">'+fmtEur(hB)+'</div><div class="rcg-n" data-lab="HT reçu">'+fmtEur(hR)+'</div></div>';
+      }
+      return '<section class="rcg">'
+        +'<header class="rcg-h"><span class="rcg-bk"></span><span class="rc-sup">'+h(g.sup)+'</span>'
+        +(g.sku?'<span class="rc-sku" title="Référence fournisseur">'+h(g.sku)+'</span>':'')
+        +'<span class="rcg-sub">'+h(sub)+((g.label&&g.label!==m)?(' · '+h(g.label)):'')+'</span>'+prog+'</header>'
+        +'<div class="rcg-r rcg-th"><div>Conditionnement</div><div>Tarif</div><div class="rcg-n">Qté BDC</div><div class="rcg-n">Qté reçue</div><div class="rcg-n">HT BDC</div><div class="rcg-n">HT reçu</div></div>'
+        +parts.join('')+total+'</section>';
     }).join('');
-    var tB=rows.reduce(function(a,r){return a+(r.tot||0);},0);
-    var tR=rows.reduce(function(a,r){return a+(r.totRecu||0);},0);
-    var qB=rows.reduce(function(a,r){return a+(r.base||0);},0);
-    var qR=rows.reduce(function(a,r){return a+(r.baseRecu||0);},0);
-    /* data-k : memes cles que le tableau deplie, c est ce qui permet a
-       alignerMontantsMatiere de caler ces colonnes sur celles du parent. */
-    var tete='<tr><th>Fournisseur</th><th>Conditionnement</th><th>Prix unitaire</th>'
-      + '<th class="num" data-k="qtyBDL">Qté BDC</th><th class="num" data-k="qtyRecu">Qté reçue</th>'
-      + '<th data-k="unit">Unité</th>'
-      + '<th class="num" data-k="totBDL">Total HT (BDC)</th><th class="num" data-k="totRecu">Total HT reçu</th><th></th></tr>';
-    var pied = (rows.length>1)
-      ? '<tfoot><tr><td><span class="rc-sup">TOTAL</span></td><td></td><td></td><td class="num" data-lab="Qté BDC">'+fqtyP(qB)+'</td><td class="num" data-lab="Qté reçue">'+fqtyP(qR)+'</td><td></td><td class="num" data-lab="Total HT (BDC)">'+fmtEur(tB)+'</td><td class="num" data-lab="Total HT reçu">'+fmtEur(tR)+'</td><td></td></tr></tfoot>'
-      : '';
-    return '<div class="md-rc"><div class="rc-titre">Tarifs par fournisseur</div>'
-      + '<table class="md-rc-t"><thead>'+tete+'</thead><tbody>'+lignes+'</tbody>'+pied+'</table></div>';
+    var gl='';
+    if(groups.length>1){
+      var tB=rows.reduce(function(a,r){return a+(r.tot||0);},0), tR=rows.reduce(function(a,r){return a+(r.totRecu||0);},0);
+      var qB=rows.reduce(function(a,r){return a+(r.base||0);},0), qR=rows.reduce(function(a,r){return a+(r.baseRecu||0);},0);
+      gl='<section class="rcg rcg-glob"><div class="rcg-r rcg-tot"><div class="rcg-c1"><b>TOTAL tous fournisseurs</b></div><div class="rcg-pu"></div>'
+        +'<div class="rcg-n" data-lab="Qté BDC">'+nb(qB)+'</div><div class="rcg-n" data-lab="Qté reçue">'+nb(qR)+'</div>'
+        +'<div class="rcg-n" data-lab="HT BDC">'+fmtEur(tB)+'</div><div class="rcg-n" data-lab="HT reçu">'+fmtEur(tR)+'</div></div></section>';
+    }
+    return '<div class="md-rc"><div class="rc-titre">Tarifs par fournisseur</div>'+bloc+gl+'</div>';
   }
   /* Les tableaux deplies sont imbriques dans une cellule du tableau des matieres :
      leurs colonnes sont independantes. On cale la derniere colonne (les montants)
@@ -10135,6 +10159,43 @@ tr.mat-detail .md-tbl tbody tr:hover td{ background:var(--gbg) }
 @media (max-width:900px){
   .md-rc-t tbody tr, .md-rc-t tfoot tr{ flex-wrap:wrap; row-gap:6px }
   .md-rc-t tbody td:nth-child(3){ border-left:none }
+}
+
+/* ---------- 7. Fiche tarifs compacte : un intitule, deux lignes (colis / unite), total integre ---------- */
+.rcg{ background:var(--sur); border:1px solid var(--bor); border-left:3px solid var(--gold); border-radius:10px;
+  box-shadow:0 1px 2px rgba(20,19,17,.05); margin:0 0 8px; overflow:hidden }
+.rcg-h{ display:flex; align-items:center; gap:10px; padding:8px 14px; border-bottom:1px solid var(--bor) }
+.rcg-h .rc-sku{ margin-left:0 }
+.rcg-sub{ flex:1; font-size:12px; color:var(--tx2,#57534b); min-width:0 }
+.rcg-prog{ font-size:11.5px; font-weight:600; color:#92400e; white-space:nowrap }
+.rcg-prog.ok{ color:#15803d }
+.rcg-bar{ width:90px; height:4px; background:var(--sur2); border-radius:2px; overflow:hidden; flex:0 0 auto }
+.rcg-bar i{ display:block; height:100%; background:#16a34a }
+.rcg-r{ display:grid; grid-template-columns:190px minmax(0,1.3fr) repeat(4,minmax(0,1fr)); column-gap:12px;
+  align-items:center; padding:0 14px; min-height:44px; border-bottom:1px solid var(--bor) }
+.rcg-r:last-child{ border-bottom:none }
+.rcg-th{ min-height:26px; background:var(--sur2); font-size:10px; font-weight:700; letter-spacing:.05em;
+  text-transform:uppercase; color:var(--tx2,#57534b) }
+.rcg-th .rcg-n{ font-weight:700; font-size:10px; color:var(--tx2,#57534b) }
+.rcg-c1{ display:flex; flex-direction:column }
+.rcg-c1 b{ font-size:13px; font-weight:600; color:var(--tx) }
+.rcg-k{ font-size:11px; font-weight:400; color:var(--tx2,#57534b) }
+.rcg-pu{ display:flex; align-items:baseline; gap:7px; flex-wrap:wrap; font-size:17px; font-weight:700;
+  color:var(--gdark,#8a6d24); letter-spacing:-.02em; font-variant-numeric:tabular-nums }
+.rcg-u{ font-size:11.5px; font-weight:500; color:var(--tx2,#57534b); letter-spacing:0 }
+.rcg-n{ text-align:right; font-size:14px; font-weight:600; color:var(--tx); font-variant-numeric:tabular-nums }
+.rcg-tot{ background:var(--gbg,#faf6ee) }
+.rcg-tot .rcg-n, .rcg-tot .rcg-c1 b{ font-weight:700 }
+.rcg-tot .rcg-c1 b{ font-size:12px; letter-spacing:.06em; text-transform:uppercase }
+.rcg-glob{ border-left-color:var(--tx3) }
+@media (max-width:900px){
+  .rcg-th{ display:none }
+  .rcg-r{ grid-template-columns:1fr 1fr; row-gap:6px; padding:8px 14px }
+  .rcg-c1, .rcg-pu{ grid-column:1 / -1 }
+  .rcg-n{ text-align:left }
+  .rcg-n[data-lab]::before{ content:attr(data-lab); display:block; font-size:9.5px; letter-spacing:.05em;
+    text-transform:uppercase; color:var(--tx2,#57534b); font-weight:700 }
+  .rcg-h{ flex-wrap:wrap }
 }
 </style>
 <link rel="stylesheet" href="/tfb-theme.css">

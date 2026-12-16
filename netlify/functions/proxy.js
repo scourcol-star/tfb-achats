@@ -105,22 +105,33 @@ const annulee = (c) => /annul/i.test(String(c.etat || "")) || /annul/i.test(Stri
 /* Etat TFB OPS + referentiels, traduits une fois pour toutes au format Inpulse */
 let MEM = null, MEM_AT = 0, SYNC_P = null;
 const FICH = {};
+/* diagnostic et garde-fou : derniere erreur de synchro, derniere erreur d acces aux Blobs, pause apres un echec */
+let LAST_ERR = null, BLOB_ERR = null, FAIL_AT = 0;
+const RETRY_AFTER = 5 * 60 * 1000;
+const errMsg = (e) => String((e && e.message) || e || "erreur inconnue").slice(0, 300);
 
-async function syncState(prev) {
+async function syncState(prev, save) {
   const now = Date.now();
   const st = Object.assign({ at: 0, syncAt: null, fullAt: 0, cmd: {}, refAt: 0, sup: {}, sp: {}, cat: {} }, prev || {});
   const full = !st.fullAt || now - st.fullAt > FULL_EVERY;
   const started = new Date().toISOString();
-  const W = windows(), todo = full ? W : W.slice(-2);
+  const W = windows(), todo = full ? W : W.slice(-2), errs = [];
   for (const [du, au] of todo) {
-    const p = { du, au }; if (!full && st.syncAt) p.modifiees_depuis = st.syncAt;
-    const list = await opsAll("commandes", p, "commandes");
-    if (full) Object.keys(st.cmd).forEach((id) => { const d = st.cmd[id].date_livraison_prevue || ""; if (d >= du && d <= au) delete st.cmd[id]; });
-    list.forEach((c) => { if (!c || annulee(c)) { if (c) delete st.cmd[c.id]; return; } st.cmd[c.id] = slimCmd(c); });
+    try {
+      const p = { du, au }; if (!full && st.syncAt) p.modifiees_depuis = st.syncAt;
+      const list = await opsAll("commandes", p, "commandes");
+      if (full) Object.keys(st.cmd).forEach((id) => { const d = st.cmd[id].date_livraison_prevue || ""; if (d >= du && d <= au) delete st.cmd[id]; });
+      list.forEach((c) => { if (!c || annulee(c)) { if (c) delete st.cmd[c.id]; return; } st.cmd[c.id] = slimCmd(c); });
+    } catch (e) { errs.push(du + " > " + au + " : " + errMsg(e)); }
   }
-  st.at = now; st.syncAt = started; if (full) st.fullAt = now;
+  /* une fenetre en echec n est plus fatale : on garde les autres, sans marquer la synchro comme faite */
+  if (errs.length && errs.length === todo.length) throw new Error(errs.join(" | "));
+  st.at = now; st.errs = errs;
+  if (!errs.length) { st.syncAt = started; if (full) st.fullAt = now; }
+  /* les commandes sont enregistrees tout de suite : une coupure pendant les referentiels ne perd plus tout */
+  if (save) await save(st);
   /* referentiels (fournisseurs et matieres Inpulse, categories TFB OPS) : 1 fois par jour */
-  if (!st.refAt || now - st.refAt > REF_EVERY) {
+  if (!st.refAt || now - st.refAt > REF_EVERY) try {
     const [sups, sps, mps] = await Promise.all([
       inpulseAll("/public/v2/suppliers"), inpulseAll("/public/v2/supplier-products?withInactive=true"),
       opsAll("matieres-premieres", {}, "matieres_premieres").catch(() => [])
@@ -134,6 +145,9 @@ async function syncState(prev) {
     });
     st.cat = {}; mps.forEach((m) => { if (m && m.categorie) st.cat[m.id] = String(m.categorie).toUpperCase(); });
     st.refAt = now;
+  } catch (e) {
+    /* anciens referentiels conserves, nouvel essai dans 10 min */
+    errs.push("referentiels : " + errMsg(e)); st.errs = errs; st.refAt = now - REF_EVERY + 10 * 60 * 1000;
   }
   return st;
 }
@@ -142,12 +156,21 @@ async function getState(allowSync) {
   const now = Date.now();
   if (MEM && now - MEM_AT < 60000 && (!allowSync || now - MEM.at < EVERY)) return MEM;
   const s = store();
-  let st = null; try { st = await s.get(STATE_KEY, { type: "json" }); } catch (e) {}
+  let st = null; try { st = await s.get(STATE_KEY, { type: "json" }); BLOB_ERR = null; } catch (e) { BLOB_ERR = "lecture etat : " + errMsg(e); }
+  /* si les Blobs ne repondent pas, on repart de l etat deja en memoire au lieu de tout relire */
+  if (!st && MEM) st = MEM;
   if (st) { MEM = st; MEM_AT = now; }
-  if (allowSync && process.env.TFB_OPS_API_KEY && (!st || now - st.at > EVERY)) {
+  if (allowSync && process.env.TFB_OPS_API_KEY && (!st || now - st.at > EVERY) && now - FAIL_AT > RETRY_AFTER) {
     if (!SYNC_P) SYNC_P = (async () => {
-      try { const n = await syncState(st); await s.setJSON(STATE_KEY, n).catch(() => {}); MEM = n; MEM_AT = Date.now(); return n; }
-      catch (e) { console.warn("sync TFB OPS", e && e.message); return st; }
+      const persist = async (x) => { MEM = x; MEM_AT = Date.now(); try { await s.setJSON(STATE_KEY, x); BLOB_ERR = null; } catch (e) { BLOB_ERR = "ecriture etat : " + errMsg(e); } };
+      try {
+        const n = await syncState(st, persist);
+        await persist(n);
+        LAST_ERR = (n.errs && n.errs.length) ? n.errs.join(" | ") : null;
+        if (!LAST_ERR) FAIL_AT = 0;
+        return n;
+      }
+      catch (e) { LAST_ERR = errMsg(e); FAIL_AT = Date.now(); console.warn("sync TFB OPS", LAST_ERR); return st; }
       finally { SYNC_P = null; }
     })();
     st = (await SYNC_P) || st;
@@ -295,12 +318,15 @@ exports.handler = async (event) => {
 
     /* diagnostic : etat de la synchro TFB OPS */
     if (path === "/tfbops/diag") {
+      if (body && body.force) FAIL_AT = 0; /* force un nouvel essai malgre la pause */
       const st = await getState(true);
       const cmd = st ? Object.values(st.cmd || {}) : [];
       let lignes = 0, liees = 0; const supKo = {};
       cmd.forEach((c) => { const sup = mapSupplier(st, c.fournisseur); if (String(sup.id).startsWith("ops-")) supKo[sup.name] = 1;
         (c.lignes || []).forEach((l) => { lignes++; if (!String(mapLine(st, sup, l).spId).startsWith("ops-")) liees++; }); });
-      return out(200, { cle: !!process.env.TFB_OPS_API_KEY, at: st && st.at, commandes: cmd.length, lignes, lignesLieesInpulse: liees,
+      return out(200, { cle: !!process.env.TFB_OPS_API_KEY, blobsToken: !!process.env.BLOBS_TOKEN, at: st && st.at, commandes: cmd.length, lignes, lignesLieesInpulse: liees,
+        erreurSynchro: LAST_ERR, erreurBlobs: BLOB_ERR, fenetresEnEchec: (st && st.errs) || [],
+        prochainEssaiApres: FAIL_AT ? new Date(FAIL_AT + RETRY_AFTER).toISOString() : null,
         fournisseursSansEquivalent: Object.keys(supKo), sitesInconnus: [...new Set(cmd.filter((c) => !SITE_STORE[String((c.site || {}).code || "").toUpperCase()]).map((c) => (c.site || {}).code))] });
     }
 
@@ -353,7 +379,7 @@ exports.handler = async (event) => {
         catch (e) { console.warn("ajout TFB OPS", e && e.message); }
       } else console.warn("TFB OPS indisponible : reponse Inpulse seule");
       /* l app sait ainsi si TFB OPS a bien ete joint (sinon elle previent et ne garde pas ces donnees en cache) */
-      if (d && typeof d === "object" && !Array.isArray(d)) d.tfbops = { ok: ok, at: (st && st.at) || null };
+      if (d && typeof d === "object" && !Array.isArray(d)) d.tfbops = { ok: ok && !!(st && st.at), at: (st && st.at) || null, err: LAST_ERR || BLOB_ERR || null };
     }
     return out(r.status, d);
   } catch (err) {
