@@ -1,0 +1,93 @@
+/* tfb-fournil.css : habillage « Fournil » (maquette C) de Pilotage achats.
+   Feuille purement visuelle : aucune donnee, aucun script, aucun comportement n est modifie.
+   Chargee APRES tfb-theme.css. tfb-refonte.js ajoute son propre style a l execution,
+   donc les selecteurs ci-dessous sont renforces (html body, :root:root) pour passer devant.
+   Pour revenir a l ancien rendu : retirer la ligne <link ... tfb-fournil.css> de la page. */
+:root:root{
+  --paper:#F3EDE2;--paper-2:#FAF6EE;--paper-3:#E8DFCE;--tile:#FDFBF6;
+  --bg:#F3EDE2;--sur:#FDFBF6;--sur2:#FAF6EE;--sur3:#E8DFCE;
+  --bor:#DDD1BC;--bor2:#C9BB9F;
+  --tx:#2A2118;--tx2:#54483B;--tx3:#6F6354;
+  --brand:#2F4759;--brand-hover:#243846;--brand-deep:#2F4759;--brand-soft:#E8DFCE;--brand-line:#DDD1BC;
+  --gold:#2F4759;--gdark:#2F4759;--gbg:#E8DFCE;--amber:#2F4759;
+  --r:12px;--rs:8px;--pillr:8px;
+  --shadow-1:none;
+  --sans:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+}
+html body{background:var(--paper);color:var(--tx);font-family:var(--sans);letter-spacing:0}
+
+/* ---------- Navigation laterale ---------- */
+html body .topbar{background:var(--paper-2);border-color:var(--bor)}
+html body .topbar .logo-img{mix-blend-mode:multiply}
+html body .topbar .pagenav::before{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;color:var(--tx3)}
+html body .topbar .pagenav a{font-weight:500;color:var(--tx2)}
+html body .topbar .pagenav a.active{background:var(--paper-3);color:var(--tx);font-weight:650}
+html body .topbar .pagenav a:hover:not(.active){background:var(--paper-3);color:var(--tx)}
+html body .pagenav a.active{background:var(--paper-3);color:var(--tx)}
+
+/* ---------- Boutons, filtres ---------- */
+html body .btn{background:var(--tile);border-color:var(--bor);color:var(--tx);font-weight:600;border-radius:8px}
+html body .btn:hover{background:var(--paper-3);border-color:var(--bor2)}
+html body .btn-primary,html body .btn-gold{background:var(--brand) !important;border-color:var(--brand) !important;color:var(--tile) !important}
+html body .fg{background:var(--paper-2);border-color:var(--bor) !important;border-radius:10px}
+html body .fgb,html body .fgb2,html body .fgb3{font-weight:500;color:var(--tx2);border-radius:8px}
+html body .fgb:hover:not(.active),html body .fgb2:hover:not(.active),html body .fgb3:hover:not(.active){background:var(--paper-3);color:var(--tx)}
+html body .fgb.active,html body .fgb2.active,html body .fgb3.active{background:var(--brand) !important;color:var(--tile) !important;font-weight:650}
+html body select,html body .si,html body input[type=date],html body input[type=text],html body input[type=search]{background:var(--tile);border-color:var(--bor);border-radius:8px;color:var(--tx)}
+html body :focus-visible{outline:2px solid #C2630E;outline-offset:2px}
+html body .conn{background:var(--tile);border-color:var(--bor);border-radius:12px}
+
+/* ---------- Tuiles KPI ---------- */
+html body .tk,html body .metric,html body .kpi,html body .card,html body .section{background:var(--tile);border:1px solid var(--bor);border-radius:12px;box-shadow:none}
+html body .metric.accent,html body .kpi.tint{box-shadow:none}
+html body #tfb-kpi .tk{padding:14px 14px 12px}
+html body #tfb-kpi .tk-t,html body .ml{text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;color:var(--tx2)}
+html body #tfb-kpi .tk-v{font-weight:700;letter-spacing:-.02em;color:var(--tx)}
+html body #tfb-kpi .tk-fc .tk-v{color:var(--brand)}
+html body #tfb-kpi .tk-s{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.35;min-height:4em;color:var(--tx2)}
+html body #tfb-kpi .tk-l{color:var(--tx2)}
+html body .tk-g,html body .tk-fcm{border-bottom-color:var(--bor2)}
+html body .tk-gl{border-top-color:var(--bor)}
+html body .tk-b > div + div{border-bottom-color:var(--tile)}
+html body .tk-p{border-color:var(--tile)}
+html body .tk-bar{background:var(--paper-3)}
+html body .tk-badge,html body .tk-fcv em{text-transform:none;letter-spacing:0;font-size:11px;font-weight:650;border-radius:6px;color:#7F5200;background:#F6E3B8}
+/* libelles des mois : ils se reduisent avec la largeur pour ne jamais se chevaucher */
+html body #tfb-kpi .tk-x{gap:0}
+html body #tfb-kpi .tk-x span{font-size:clamp(6.5px,.5vw,9px);letter-spacing:-.03em;color:var(--tx3);overflow:hidden;text-overflow:clip}
+html body #tfb-kpi .tk-gl span,html body #tfb-kpi .tk-ax span{font-size:clamp(7.5px,.62vw,9.5px)}
+html body #tfb-kpi .tk-t{white-space:normal;flex-wrap:wrap;overflow:visible;text-overflow:clip;row-gap:4px}
+html body #tfb-kpi .tk-v{white-space:nowrap}
+/* ecran etroit : un mois sur deux, et chaque libelle garde la place de son voisin masque */
+@media(max-width:1360px){
+  html body #tfb-kpi .tk-x:has(> span:nth-child(12):last-child) span:nth-child(even){visibility:hidden}
+  html body #tfb-kpi .tk-x:has(> span:nth-child(12):last-child) span:nth-child(odd){overflow:visible}
+}
+
+/* ---------- Tableaux ---------- */
+html body table{font-size:12.5px}
+html body th{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;color:var(--tx2)}
+html body thead th{background:var(--tile);border-bottom:1px solid var(--bor)}
+html body thead th:hover{background:var(--paper-2)}
+html body td{border-bottom-color:var(--bor);color:var(--tx)}
+html body tr:hover td{background:var(--paper-2)}
+html body tr.tfb-totrow>th,html body tr.tfb-totrow>th:hover,
+html body #tbl-cmd tr.tfb-totrow>th:first-child,html body #tbl-mat tr.tfb-totrow>th:first-child,
+html body #tbl-fourn tr.tfb-totrow>th:first-child,html body #tbl-sites tr.tfb-totrow>th:first-child{background:var(--paper-2) !important;color:var(--tx)}
+html body .tbl thead th{background:var(--tile) !important;color:var(--tx2) !important;letter-spacing:0;text-transform:none;font-size:12px}
+html body .th-tri.on{background:var(--paper-3) !important;color:var(--tx) !important}
+html body th.sort-asc .sort-icon::after,html body th.sort-desc .sort-icon::after{color:var(--brand)}
+html body .bf{background:var(--brand)}
+html body .pill,html body .badge{border-radius:6px;font-weight:650}
+html body .badge{background:var(--paper-3);color:var(--tx);border-color:var(--bor)}
+
+/* ---------- Onglets, cartes ---------- */
+html body .tab{font-weight:500;color:var(--tx2)}
+html body .tab.active{color:var(--tx) !important;border-bottom-color:var(--brand)}
+html body .chart-box{background:var(--paper-2);border-color:var(--bor)}
+html body .chart-label,html body .st{color:var(--tx)}
+@media(min-width:900px){
+  html body .section>.tabs{background:var(--tile) !important}
+  html body .section>.tabs .tab.active{background:var(--paper-3) !important;color:var(--tx) !important}
+  html body .section>.tabs .tab:hover:not(.active){background:var(--paper-2) !important}
+}
